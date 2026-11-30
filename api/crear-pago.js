@@ -1,3 +1,4 @@
+
 const crypto = require("crypto");
 
 module.exports = async (req, res) => {
@@ -10,21 +11,24 @@ module.exports = async (req, res) => {
     const secretKey = process.env.FLOW_SANDBOX_SECRET_KEY;
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    const adminUserId = process.env.ADMIN_USER_ID;
 
-    if (!apiKey || !secretKey || !supabaseUrl || !serviceKey) {
+    if (!apiKey || !secretKey || !supabaseUrl ||
+        !serviceKey || !anonKey || !adminUserId) {
       throw new Error("Faltan variables de configuración");
     }
 
     const reservaId = Number(req.body?.reserva_id);
+    const tipoPago = req.body?.tipo_pago || "abono";
     const tokenPago = req.body?.token_pago;
 
-    if (
-      !Number.isSafeInteger(reservaId) ||
-      reservaId <= 0 ||
-      typeof tokenPago !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tokenPago)
-    ) {
-      return res.status(400).json({ error: "Datos de reserva inválidos" });
+    if (!Number.isSafeInteger(reservaId) || reservaId <= 0) {
+      return res.status(400).json({ error: "Reserva inválida" });
+    }
+
+    if (!["abono", "saldo"].includes(tipoPago)) {
+      return res.status(400).json({ error: "Tipo de pago inválido" });
     }
 
     const headers = {
@@ -33,24 +37,71 @@ module.exports = async (req, res) => {
       "Content-Type": "application/json"
     };
 
-    const consulta = await fetch(
-      `${supabaseUrl}/rest/v1/reservas?id=eq.${reservaId}&token_pago=eq.${encodeURIComponent(tokenPago)}&select=id,estado,email,monto_pagado,saldo_pendiente,monto_abono_requerido`,
-      { headers }
+    // El cobro del saldo exige autenticar al administrador.
+    if (tipoPago === "saldo") {
+      const autorizacion = req.headers.authorization || "";
+      const coincidencia = autorizacion.match(/^Bearer\s+(.+)$/i);
+
+      if (!coincidencia) {
+        return res.status(401).json({
+          error: "Debes iniciar sesión como administrador"
+        });
+      }
+
+      const respuestaUsuario = await fetch(
+        `${supabaseUrl}/auth/v1/user`,
+        {
+          headers: {
+            apikey: anonKey,
+            Authorization: `Bearer ${coincidencia[1]}`
+          }
+        }
+      );
+
+      if (!respuestaUsuario.ok) {
+        return res.status(401).json({
+          error: "Sesión de administrador inválida"
+        });
+      }
+
+      const usuario = await respuestaUsuario.json();
+
+      if (usuario.id !== adminUserId) {
+        return res.status(403).json({
+          error: "No tienes autorización para cobrar el saldo"
+        });
+      }
+    } else {
+      // El abono inicial conserva su autorización por token.
+      if (
+        typeof tokenPago !== "string" ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tokenPago)
+      ) {
+        return res.status(400).json({
+          error: "Datos de reserva inválidos"
+        });
+      }
+    }
+
+    // Consultar la reserva desde el servidor.
+    const urlReserva = new URL(`${supabaseUrl}/rest/v1/reservas`);
+    urlReserva.searchParams.set("id", `eq.${reservaId}`);
+    urlReserva.searchParams.set(
+      "select",
+      "id,estado,email,monto_pagado,saldo_pendiente,monto_abono_requerido"
     );
 
-   if (!consulta.ok) {
-  const detalleConsulta = await consulta.text();
+    if (tipoPago === "abono") {
+      urlReserva.searchParams.set("token_pago", `eq.${tokenPago}`);
+    }
 
-  console.error(
-    "Error consultando reserva en Supabase:",
-    consulta.status,
-    detalleConsulta
-  );
+    const consulta = await fetch(urlReserva.toString(), { headers });
 
-  throw new Error(
-    `No se pudo consultar la reserva. Código: ${consulta.status}`
-  );
-}
+    if (!consulta.ok) {
+      console.error("Error consultando reserva:", await consulta.text());
+      throw new Error("No se pudo consultar la reserva");
+    }
+
     const reservas = await consulta.json();
     const reserva = reservas[0];
 
@@ -64,25 +115,28 @@ module.exports = async (req, res) => {
     const pagado = Number(reserva.monto_pagado || 0);
     const abono = Number(reserva.monto_abono_requerido || 0);
 
-    const monto = Math.min(
-      Math.max(0, abono - pagado),
-      saldo
-    );
+    // El monto siempre se calcula en el servidor.
+    const monto = tipoPago === "saldo"
+      ? saldo
+      : Math.min(Math.max(0, abono - pagado), saldo);
 
     if (!reserva.email || !Number.isFinite(monto) || monto <= 0) {
       return res.status(400).json({
-        error: "No hay un abono pendiente válido"
+        error: tipoPago === "saldo"
+          ? "No hay saldo pendiente válido"
+          : "No hay un abono pendiente válido"
       });
     }
 
-  const origen = "https://buses-rivas-ng7apiaf7-buses-rivas.vercel.app";
+    const origen =
+      "https://buses-rivas-ng7apiaf7-buses-rivas.vercel.app";
 
     const commerceOrder = crypto.randomUUID();
 
     const parametros = {
       apiKey,
       commerceOrder,
-      subject: `Abono Buses Rivas - Reserva ${reservaId}`,
+      subject: `${tipoPago === "saldo" ? "Saldo restante" : "Abono"} Buses Rivas - Reserva ${reservaId}`,
       email: reserva.email,
       amount: monto,
       urlConfirmation: `${origen}/api/flow-confirmacion`,
@@ -108,6 +162,7 @@ module.exports = async (req, res) => {
       s: firma
     });
 
+    // Registrar la orden pendiente.
     const registro = await fetch(
       `${supabaseUrl}/rest/v1/flow_pagos`,
       {
@@ -125,27 +180,20 @@ module.exports = async (req, res) => {
       }
     );
 
-   if (!registro.ok) {
-  const detalleRegistro = await registro.text();
+    if (!registro.ok) {
+      const detalle = await registro.text();
+      console.error("Error registrando pago:", registro.status, detalle);
 
-  console.error(
-    "Error registrando flow_pagos:",
-    registro.status,
-    detalleRegistro
-  );
+      if (registro.status === 409) {
+        return res.status(409).json({
+          error: "Esta reserva ya tiene un pago en proceso."
+        });
+      }
 
-  if (registro.status === 409) {
-    return res.status(409).json({
-      error: "Esta reserva ya tiene un pago en proceso. Intenta nuevamente más tarde."
-    });
-  }
+      throw new Error("No se pudo registrar la orden de pago");
+    }
 
-  throw new Error(
-    `No se pudo registrar la orden de pago. Código: ${registro.status}`
-  );
-}
-
-let respuestaFlow;
+    let respuestaFlow;
     let datosFlow;
 
     try {
@@ -170,22 +218,20 @@ let respuestaFlow;
       });
     }
 
-     if (
-  !respuestaFlow.ok ||
-  !datosFlow.url ||
-  !datosFlow.token ||
-  (typeof datosFlow.flowOrder !== "string" &&
-   typeof datosFlow.flowOrder !== "number") ||
-  !String(datosFlow.flowOrder).trim()
-) {
+    if (
+      !respuestaFlow.ok ||
+      !datosFlow.url ||
+      !datosFlow.token ||
+      (typeof datosFlow.flowOrder !== "string" &&
+       typeof datosFlow.flowOrder !== "number") ||
+      !String(datosFlow.flowOrder).trim()
+    ) {
       const marcarError = await fetch(
         `${supabaseUrl}/rest/v1/flow_pagos?commerce_order=eq.${encodeURIComponent(commerceOrder)}`,
         {
           method: "PATCH",
           headers,
-          body: JSON.stringify({
-            estado: "error"
-          })
+          body: JSON.stringify({ estado: "error" })
         }
       );
 
@@ -193,12 +239,12 @@ let respuestaFlow;
         throw new Error("No se pudo actualizar el estado de la orden");
       }
 
-     return res.status(502).json({
-  error: "Flow no pudo crear el pago.",
-  detalle: datosFlow,
-  codigoHTTP: respuestaFlow.status
-});
+      return res.status(502).json({
+        error: "Flow no pudo crear el pago.",
+        codigoHTTP: respuestaFlow.status
+      });
     }
+
     const actualizar = await fetch(
       `${supabaseUrl}/rest/v1/flow_pagos?commerce_order=eq.${encodeURIComponent(commerceOrder)}`,
       {
@@ -219,9 +265,7 @@ let respuestaFlow;
     });
 
   } catch (error) {
-   console.error("Error creando pago Flow:", error);
-console.error("Mensaje:", error.message);
-console.error("Causa:", error.cause);
+    console.error("Error creando pago Flow:", error.message);
 
     return res.status(500).json({
       error: "No se pudo crear el pago"
