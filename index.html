@@ -131,6 +131,21 @@
       <button class="reserve" onclick="adminLogin()">
         Ingresar al panel
       </button>
+      <p style="text-align:center;margin-top:12px">
+        <a href="#" onclick="solicitarRecuperacion(); return false;">¿Olvidaste tu contraseña?</a>
+      </p>
+      <p id="mensajeRecuperacion" class="note" role="status"></p>
+    </div>
+
+    <div id="resetPasswordPanel" style="display:none">
+      <h3>Crear nueva contraseña</h3>
+      <p>Escribe tu nueva contraseña para el panel de administración.</p>
+      <label for="nuevaContrasena">Nueva contraseña</label>
+      <input id="nuevaContrasena" type="password" autocomplete="new-password" placeholder="Nueva contraseña">
+      <label for="confirmarContrasena">Repetir nueva contraseña</label>
+      <input id="confirmarContrasena" type="password" autocomplete="new-password" placeholder="Repite la contraseña">
+      <button class="reserve" onclick="guardarNuevaContrasena()">Guardar nueva contraseña</button>
+      <p id="mensajeNuevaContrasena" class="note" role="status"></p>
     </div>
 
     <div id="adminContent" style="display:none">
@@ -220,6 +235,68 @@ const supabaseClient = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_KEY
 );
+
+supabaseClient.auth.onAuthStateChange((event) => {
+  if (event === "PASSWORD_RECOVERY") {
+    document.getElementById("adminLogin").style.display = "none";
+    document.getElementById("adminContent").style.display = "none";
+    document.getElementById("resetPasswordPanel").style.display = "block";
+  }
+});
+
+async function solicitarRecuperacion() {
+  const email = document.getElementById("adminEmail").value.trim();
+  const mensaje = document.getElementById("mensajeRecuperacion");
+
+  if (!email) {
+    mensaje.textContent = "Primero escribe tu correo de administrador.";
+    document.getElementById("adminEmail").focus();
+    return;
+  }
+
+  mensaje.textContent = "Enviando correo de recuperación...";
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin
+  });
+
+  if (error) {
+    mensaje.textContent = "No se pudo enviar el correo: " + error.message;
+    return;
+  }
+
+  mensaje.textContent = "Si el correo está registrado, recibirás un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.";
+}
+
+async function guardarNuevaContrasena() {
+  const password = document.getElementById("nuevaContrasena").value;
+  const confirmar = document.getElementById("confirmarContrasena").value;
+  const mensaje = document.getElementById("mensajeNuevaContrasena");
+
+  if (password.length < 8) {
+    mensaje.textContent = "La contraseña debe tener al menos 8 caracteres.";
+    return;
+  }
+  if (password !== confirmar) {
+    mensaje.textContent = "Las contraseñas no coinciden.";
+    return;
+  }
+
+  mensaje.textContent = "Guardando contraseña...";
+  const { error } = await supabaseClient.auth.updateUser({ password });
+
+  if (error) {
+    mensaje.textContent = "No se pudo actualizar la contraseña: " + error.message;
+    return;
+  }
+
+  await supabaseClient.auth.signOut();
+  document.getElementById("nuevaContrasena").value = "";
+  document.getElementById("confirmarContrasena").value = "";
+  document.getElementById("resetPasswordPanel").style.display = "none";
+  document.getElementById("adminLogin").style.display = "block";
+  document.getElementById("mensajeRecuperacion").textContent = "Contraseña actualizada. Ya puedes ingresar con tu nueva contraseña.";
+}
+
     const selected = new Set();
     const occupied = new Set();
     const seats = document.getElementById("seats");
