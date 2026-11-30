@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">985
+<html lang="es">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -214,8 +214,8 @@
   </footer>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
  <script>
-    const SUPABASE_URL = "https://gyykozgzmcrhwchzccjo.supabase.co";
-    const SUPABASE_KEY = "sb_publishable_d5YtvwTbRpaC0aulcy9TwA_TCA3SONS";
+    const SUPABASE_URL = "https://qhncnbqktcfjpolhfjxl.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_SBXn8nB1Y6n1iJagebQWmg_Xfbd0_Kv";
 const supabaseClient = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_KEY
@@ -229,10 +229,7 @@ const supabaseClient = window.supabase.createClient(
 async function loadPublicTrips() {
   const container = document.getElementById("publicTrips");
   container.innerHTML = "Cargando viajes...";
-let ventanaWhatsApp = null;
-  let reservaCreada = false;
-  try {
-    ventanaWhatsApp = window.open("about:blank", "_blank");
+try {
     const response = await fetch(
       `${SUPABASE_URL}/rest/v1/viajes?activo=eq.true&select=id,destino,fecha,hora,valor_pasaje,monto_abono&order=fecha.asc`,
       {
@@ -768,13 +765,14 @@ card.appendChild(deleteButton);
  async function loadAdminReservations() {
   const list = document.getElementById("reservationsList");
   list.textContent = "Cargando reservas...";
-let searchBox = document.getElementById("buscarReservas");
+let searchBox = document.getElementById("buscarPasajero");
 
 if (!searchBox) {
   searchBox = document.createElement("input");
   searchBox.type = "text";
   searchBox.placeholder = "Buscar por nombre, RUT o asiento...";
-searchBox.id = "buscarPasajero";  searchBox.style.width = "100%";
+searchBox.id = "buscarPasajero";
+  searchBox.style.width = "100%";
   searchBox.style.padding = "12px";
   searchBox.style.marginBottom = "15px";
 
