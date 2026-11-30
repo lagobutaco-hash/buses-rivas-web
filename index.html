@@ -1170,11 +1170,65 @@ botonFlow.onclick = async () => {
 };
 
 card.appendChild(botonFlow);
+  
+const botonSaldoFlow = document.createElement("button");
+botonSaldoFlow.textContent = "Cobrar saldo restante con Flow";
+botonSaldoFlow.style.background = "#198754";
+botonSaldoFlow.style.color = "white";
+botonSaldoFlow.style.marginLeft = "8px";
+
+botonSaldoFlow.onclick = async () => {
+  const saldoPendiente = Number(reserva.saldo_pendiente || 0);
+
   if (reserva.estado === "cancelada") {
-  inputPago.disabled = true;
-  botonPago.disabled = true;
-  botonPago.textContent = "Reserva cancelada";
-}if (reserva.estado === "cancelada") {
+    alert("No se puede cobrar una reserva cancelada.");
+    return;
+  }
+
+  if (!Number.isFinite(saldoPendiente) || saldoPendiente <= 0) {
+    alert("Esta reserva no tiene saldo pendiente.");
+    return;
+  }
+
+  botonSaldoFlow.disabled = true;
+
+  try {
+    const { data: sesionData, error: sesionError } =
+      await supabaseClient.auth.getSession();
+
+    if (sesionError || !sesionData.session?.access_token) {
+      throw new Error("Debes iniciar sesión como administrador.");
+    }
+
+    const respuesta = await fetch("/api/crear-pago", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${sesionData.session.access_token}`
+      },
+      body: JSON.stringify({
+        reserva_id: reserva.id,
+        tipo_pago: "saldo"
+      })
+    });
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok || !datos.checkoutUrl) {
+      throw new Error(datos.error || "No se pudo iniciar el cobro del saldo.");
+    }
+
+    window.location.href = datos.checkoutUrl;
+
+  } catch (error) {
+    alert("Error al cobrar saldo con Flow: " + error.message);
+    botonSaldoFlow.disabled = false;
+  }
+};
+
+card.appendChild(botonSaldoFlow);
+
+  if (reserva.estado === "cancelada") {
   inputPago.disabled = true;
   botonPago.disabled = true;
   botonPago.textContent = "Reserva cancelada";
