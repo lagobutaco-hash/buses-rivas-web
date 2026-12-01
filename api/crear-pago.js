@@ -138,7 +138,7 @@ module.exports = async (req, res) => {
       subject: `${tipoPago === "saldo" ? "Saldo restante" : "Abono"} Buses Rivas - Reserva ${reservaId}`,
       email: reserva.email,
       amount: monto,
-      urlConfirmation: `${origen}/api/flow-confirmacion`,
+     urlConfirmation: `${origen}/api/flow-confirmacion?x-vercel-protection-bypass=${encodeURIComponent(process.env.VERCEL_AUTOMATION_BYPASS_SECRET)}`,
       urlReturn: `${origen}/?pago=retorno`
     };
 
