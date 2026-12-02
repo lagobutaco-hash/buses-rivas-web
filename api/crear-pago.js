@@ -139,7 +139,7 @@ module.exports = async (req, res) => {
       email: reserva.email,
       amount: monto,
      urlConfirmation: `${origen}/api/flow-confirmacion?x-vercel-protection-bypass=${encodeURIComponent(process.env.VERCEL_AUTOMATION_BYPASS_SECRET)}`,
-      urlReturn: "https://buses-rivas-web.vercel.app/?pago=retorno"
+      urlReturn: "https://buses-rivas-web-git-pruebas-flow-buses-rivas.vercel.app/?pago=retorno"
     };
 
     const textoFirma = Object.keys(parametros)
