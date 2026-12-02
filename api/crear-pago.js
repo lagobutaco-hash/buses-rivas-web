@@ -128,7 +128,7 @@ module.exports = async (req, res) => {
       });
     }
 
-    const origen = `https://${process.env.VERCEL_URL}`;
+    const origen = "https://buses-rivas-web-git-pruebas-flow-buses-rivas.vercel.app";
 
     const commerceOrder = crypto.randomUUID();
 
