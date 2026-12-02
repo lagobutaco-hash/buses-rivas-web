@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="es">985
+<html lang="es">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -111,9 +111,8 @@
 <label for="email">Correo electrónico</label>
 <input id="email" type="email" placeholder="ejemplo@correo.com" required>
 
-<button class="reserve" onclick="sendReservation()">Solicitar reserva por WhatsApp</button>
-      <p class="note">La solicitud debe ser confirmada por Buses Rivas. Este formulario todavía no procesa pagos ni bloquea asientos automáticamente.</p>
-    </section>
+<button class="reserve" onclick="sendReservation()">Reservar y pagar abono con Flow</button>
+      <p class="note">Al solicitar la reserva, se registrarán los asientos seleccionados. Luego serás dirigido a Flow para pagar el abono. La reserva quedará sujeta a la confirmación del pago.</p>    </section>
   </main>
   <section class="panel" id="adminPanel">
     <h2>Administración Buses Rivas</h2>
@@ -132,6 +131,21 @@
       <button class="reserve" onclick="adminLogin()">
         Ingresar al panel
       </button>
+      <p style="text-align:center;margin-top:12px">
+        <a href="#" onclick="solicitarRecuperacion(); return false;">¿Olvidaste tu contraseña?</a>
+      </p>
+      <p id="mensajeRecuperacion" class="note" role="status"></p>
+    </div>
+
+    <div id="resetPasswordPanel" style="display:none">
+      <h3>Crear nueva contraseña</h3>
+      <p>Escribe tu nueva contraseña para el panel de administración.</p>
+      <label for="nuevaContrasena">Nueva contraseña</label>
+      <input id="nuevaContrasena" type="password" autocomplete="new-password" placeholder="Nueva contraseña">
+      <label for="confirmarContrasena">Repetir nueva contraseña</label>
+      <input id="confirmarContrasena" type="password" autocomplete="new-password" placeholder="Repite la contraseña">
+      <button class="reserve" onclick="guardarNuevaContrasena()">Guardar nueva contraseña</button>
+      <p id="mensajeNuevaContrasena" class="note" role="status"></p>
     </div>
 
     <div id="adminContent" style="display:none">
@@ -216,11 +230,73 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
  <script>
     const SUPABASE_URL = "https://qhncnbqktcfjpolhfjxl.supabase.co";
-    const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFobmNuYnFrdGNmanBvbGhmanhsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM0MDgyMjcsImV4cCI6MjEwODk4NDIyN30.DRW5Ylapc1RvLmk6Jr2sZsOiz1e_W_qBY7M7DPuthmw";
+    const SUPABASE_KEY = "sb_publishable_SBXn8nB1Y6n1iJagebQWmg_Xfbd0_Kv";
 const supabaseClient = window.supabase.createClient(
   SUPABASE_URL,
   SUPABASE_KEY
 );
+
+supabaseClient.auth.onAuthStateChange((event) => {
+  if (event === "PASSWORD_RECOVERY") {
+    document.getElementById("adminLogin").style.display = "none";
+    document.getElementById("adminContent").style.display = "none";
+    document.getElementById("resetPasswordPanel").style.display = "block";
+  }
+});
+
+async function solicitarRecuperacion() {
+  const email = document.getElementById("adminEmail").value.trim();
+  const mensaje = document.getElementById("mensajeRecuperacion");
+
+  if (!email) {
+    mensaje.textContent = "Primero escribe tu correo de administrador.";
+    document.getElementById("adminEmail").focus();
+    return;
+  }
+
+  mensaje.textContent = "Enviando correo de recuperación...";
+  const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+    redirectTo: window.location.origin
+  });
+
+  if (error) {
+    mensaje.textContent = "No se pudo enviar el correo: " + error.message;
+    return;
+  }
+
+  mensaje.textContent = "Si el correo está registrado, recibirás un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.";
+}
+
+async function guardarNuevaContrasena() {
+  const password = document.getElementById("nuevaContrasena").value;
+  const confirmar = document.getElementById("confirmarContrasena").value;
+  const mensaje = document.getElementById("mensajeNuevaContrasena");
+
+  if (password.length < 8) {
+    mensaje.textContent = "La contraseña debe tener al menos 8 caracteres.";
+    return;
+  }
+  if (password !== confirmar) {
+    mensaje.textContent = "Las contraseñas no coinciden.";
+    return;
+  }
+
+  mensaje.textContent = "Guardando contraseña...";
+  const { error } = await supabaseClient.auth.updateUser({ password });
+
+  if (error) {
+    mensaje.textContent = "No se pudo actualizar la contraseña: " + error.message;
+    return;
+  }
+
+  await supabaseClient.auth.signOut();
+  document.getElementById("nuevaContrasena").value = "";
+  document.getElementById("confirmarContrasena").value = "";
+  document.getElementById("resetPasswordPanel").style.display = "none";
+  document.getElementById("adminLogin").style.display = "block";
+  document.getElementById("mensajeRecuperacion").textContent = "Contraseña actualizada. Ya puedes ingresar con tu nueva contraseña.";
+}
+
     const selected = new Set();
     const occupied = new Set();
     const seats = document.getElementById("seats");
@@ -230,8 +306,7 @@ const supabaseClient = window.supabase.createClient(
 async function loadPublicTrips() {
   const container = document.getElementById("publicTrips");
   container.innerHTML = "Cargando viajes...";
-
-  try {
+try {
     const response = await fetch(
       `${SUPABASE_URL}/rest/v1/viajes?activo=eq.true&select=id,destino,fecha,hora,valor_pasaje,monto_abono&order=fecha.asc`,
       {
@@ -277,8 +352,8 @@ viajesDisponibles = viajes;
     });
 
   } catch (error) {
-    console.error(error);
-    container.innerHTML = "No se pudieron cargar los viajes.";
+    console.error("ERROR AL CARGAR VIAJES:", error);
+    container.innerHTML = "Error al cargar viajes: " + error.message;
   }
 }
    async function seleccionarViaje(id) {
@@ -398,37 +473,66 @@ viajesDisponibles = viajes;
   const email = document.getElementById("email").value.trim();
   const numbers = [...selected].sort((a, b) => a - b);
 
- if (!name || !rut || !phone || !email || numbers.length === 0) {
+if (!name || !rut || !phone || !email || numbers.length === 0) {
     alert("Completa tus datos y selecciona al menos un asiento.");
     return;
   }
 
+  let ventanaWhatsApp = null;
+  let reservaCreada = false;
+
   try {
-    const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/rpc/crear_reserva`,
-      {
-        method: "POST",
-        headers: {
-          "apikey": SUPABASE_KEY,
-          "Authorization": `Bearer ${SUPABASE_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          p_viaje_id: viajeId,
-          p_nombre_completo: name,
-          p_rut: rut,
-         p_telefono: phone,
-p_email: email,
-p_asientos: numbers
-        })
-      }
-    );
+    ventanaWhatsApp = window.open("about:blank", "_blank");
+  const response = await fetch(
+  `${SUPABASE_URL}/rest/v1/rpc/crear_reserva_con_token`,
+  {
+    method: "POST",
+    headers: {
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      p_viaje_id: viajeId,
+      p_nombre_completo: name,
+      p_rut: rut,
+      p_telefono: phone,
+      p_email: email,
+      p_asientos: numbers
+    })
+  }
+);
+      if (!response.ok) {
+  const error = await response.json();
+  throw new Error(error.message || "No se pudo guardar la reserva.");
+}
 
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.message || "No se pudo guardar la reserva.");
-    }
+const resultado = await response.json();
+const datosReserva = Array.isArray(resultado) ? resultado[0] : resultado;
 
+if (!datosReserva || !datosReserva.reserva_id || !datosReserva.token_pago) {
+  throw new Error("No se recibió el número de reserva o el token de pago.");
+}
+
+const reservaId = datosReserva.reserva_id;
+const tokenPago = datosReserva.token_pago;
+reservaCreada = true;
+ const pagoResponse = await fetch("/api/crear-pago", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    reserva_id: reservaId,
+    token_pago: tokenPago
+  })
+});
+
+const pagoDatos = await pagoResponse.json();
+
+if (!pagoResponse.ok || !pagoDatos.checkoutUrl) {
+  throw new Error(pagoDatos.error || "No se pudo iniciar el pago.");
+}
   const viajeSeleccionado = viajesDisponibles.find(
   v => String(v.id) === String(viajeId)
 );
@@ -455,15 +559,28 @@ const message =
   `Saldo pendiente: $${saldoPendiente.toLocaleString("es-CL")}\n\n` +
   `Gracias por preferir Buses Rivas.`;
 
-    alert("¡Reserva registrada correctamente!");
+   alert("¡Reserva registrada correctamente! Ahora serás dirigido a Flow para pagar el abono.");
 
-    window.open(
-      "https://wa.me/56997862264?text=" + encodeURIComponent(message),
-      "_blank"
-    );
+if (ventanaWhatsApp) {
+  ventanaWhatsApp.location.href =
+    "https://wa.me/56997862264?text=" + encodeURIComponent(message);
+}
 
-  } catch (error) {
-    alert("No se pudo registrar la reserva: " + error.message);
+window.location.href = pagoDatos.checkoutUrl;
+} catch (error) {
+    if (ventanaWhatsApp && !ventanaWhatsApp.closed) {
+      ventanaWhatsApp.close();
+    }
+
+    if (reservaCreada) {
+      alert(
+        "Tu reserva quedó registrada, pero no se pudo iniciar el pago. " +
+        "No vuelvas a reservar los mismos asientos. " +
+        "Contacta a Buses Rivas para recibir ayuda."
+      );
+    } else {
+      alert("No se pudo registrar la reserva: " + error.message);
+    }
   }
 }
 async function adminLogin() {
@@ -725,13 +842,14 @@ card.appendChild(deleteButton);
  async function loadAdminReservations() {
   const list = document.getElementById("reservationsList");
   list.textContent = "Cargando reservas...";
-let searchBox = document.getElementById("buscarReservas");
+let searchBox = document.getElementById("buscarPasajero");
 
 if (!searchBox) {
   searchBox = document.createElement("input");
   searchBox.type = "text";
   searchBox.placeholder = "Buscar por nombre, RUT o asiento...";
-searchBox.id = "buscarPasajero";  searchBox.style.width = "100%";
+searchBox.id = "buscarPasajero";
+  searchBox.style.width = "100%";
   searchBox.style.padding = "12px";
   searchBox.style.marginBottom = "15px";
 
@@ -741,6 +859,7 @@ searchBox.id = "buscarPasajero";  searchBox.style.width = "100%";
    .from("reservas")
 .select(`
   id,
+  token_pago,
   viaje_id,
   nombre_completo,
   rut,
@@ -968,6 +1087,7 @@ reservasFiltradas.forEach(reserva => {
     card.style.marginBottom = "12px";
 
    const fields = [
+     ["N° de reserva", reserva.id],
   ["Pasajero", reserva.nombre_completo],
   ["RUT", reserva.rut],
   ["Teléfono", reserva.telefono],
@@ -1085,11 +1205,106 @@ botonPago.onclick = async () => {
 };
 
 card.appendChild(botonPago);
+  const botonFlow = document.createElement("button");
+botonFlow.textContent = "Pagar abono con Flow";
+botonFlow.style.background = "#007bff";
+botonFlow.style.color = "white";
+botonFlow.style.marginLeft = "8px";
+
+botonFlow.onclick = async () => {
+  if (!reserva.token_pago) {
+    alert("Esta reserva no tiene token de pago.");
+    return;
+  }
+
+  botonFlow.disabled = true;
+
+  try {
+    const respuesta = await fetch("/api/crear-pago", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        reserva_id: reserva.id,
+        token_pago: reserva.token_pago
+      })
+    });
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok || !datos.checkoutUrl) {
+      throw new Error(datos.error || "No se pudo iniciar el pago.");
+    }
+
+    window.location.href = datos.checkoutUrl;
+
+  } catch (error) {
+    alert("Error al iniciar Flow: " + error.message);
+    botonFlow.disabled = false;
+  }
+};
+
+card.appendChild(botonFlow);
+  
+const botonSaldoFlow = document.createElement("button");
+botonSaldoFlow.textContent = "Cobrar saldo restante con Flow";
+botonSaldoFlow.style.background = "#198754";
+botonSaldoFlow.style.color = "white";
+botonSaldoFlow.style.marginLeft = "8px";
+
+botonSaldoFlow.onclick = async () => {
+  const saldoPendiente = Number(reserva.saldo_pendiente || 0);
+
   if (reserva.estado === "cancelada") {
-  inputPago.disabled = true;
-  botonPago.disabled = true;
-  botonPago.textContent = "Reserva cancelada";
-}if (reserva.estado === "cancelada") {
+    alert("No se puede cobrar una reserva cancelada.");
+    return;
+  }
+
+  if (!Number.isFinite(saldoPendiente) || saldoPendiente <= 0) {
+    alert("Esta reserva no tiene saldo pendiente.");
+    return;
+  }
+
+  botonSaldoFlow.disabled = true;
+
+  try {
+    const { data: sesionData, error: sesionError } =
+      await supabaseClient.auth.getSession();
+
+    if (sesionError || !sesionData.session?.access_token) {
+      throw new Error("Debes iniciar sesión como administrador.");
+    }
+
+    const respuesta = await fetch("/api/crear-pago", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${sesionData.session.access_token}`
+      },
+      body: JSON.stringify({
+        reserva_id: reserva.id,
+        tipo_pago: "saldo"
+      })
+    });
+
+    const datos = await respuesta.json();
+
+    if (!respuesta.ok || !datos.checkoutUrl) {
+      throw new Error(datos.error || "No se pudo iniciar el cobro del saldo.");
+    }
+
+    window.location.href = datos.checkoutUrl;
+
+  } catch (error) {
+    alert("Error al cobrar saldo con Flow: " + error.message);
+    botonSaldoFlow.disabled = false;
+  }
+};
+
+card.appendChild(botonSaldoFlow);
+
+  if (reserva.estado === "cancelada") {
   inputPago.disabled = true;
   botonPago.disabled = true;
   botonPago.textContent = "Reserva cancelada";
